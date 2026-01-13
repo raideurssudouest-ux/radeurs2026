@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>RAID 17 OCT - FINAL OPS</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet-gpx/1.7.0/gpx.min.js"></script>
+
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg: #050505; 
+            --surface: #141414; 
+            --surface-light: #222;
+            --accent: #ff5100; 
+            --accent-glow: rgba(255, 81, 0, 0.4);
+            --danger: #ff003c; 
+            --success: #00ff9d; 
+            --text: #ffffff;
+            --text-muted: #888;
+            --border: #333;
+        }
+
+        body.light-mode {
+            --bg: #f0f2f5; --surface: #ffffff; --surface-light: #e4e6eb;
+            --accent: #ff5100; --danger: #d32f2f; --success: #00c853; 
+            --text: #1c1e21; --text-muted: #65676b; --border: #ddd;
+        }
+
+        * { box-sizing: border-box; font-family: 'Inter', sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; }
+        body { background: var(--bg); color: var(--text); margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden; transition: background 0.3s; }
+
+        /* AUTH SCREEN (LOCK) */
+        #auth-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 100000; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .auth-box { width: 80%; max-width: 300px; text-align: center; }
+        .auth-input { text-align: center; font-size: 24px; letter-spacing: 5px; font-weight: bold; color: var(--accent); border: 2px solid var(--accent); background: #111; margin-bottom: 20px; }
+
+        /* BOOT SCREEN */
+        #boot-screen { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 99999; display: flex; flex-direction: column; justify-content: center; align-items: center; transition: opacity 0.5s ease-out; }
+        .boot-logo { font-family: 'Chakra Petch'; font-size: 30px; color: var(--accent); font-weight: bold; letter-spacing: 2px; animation: pulseLogo 1.5s infinite; }
+        .boot-bar { width: 200px; height: 4px; background: #333; margin-top: 20px; border-radius: 2px; overflow: hidden; }
+        .boot-progress { height: 100%; width: 0%; background: var(--accent); } 
+        /* Animation will be triggered via JS */
+        
+        @keyframes loadBar { 0% { width: 0%; } 100% { width: 100%; } }
+
+        /* HEADER */
+        header { background: var(--surface); padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border); z-index: 1000; }
+        .logo { font-family: 'Chakra Petch'; font-weight: 700; font-size: 18px; color: var(--accent); font-style: italic; }
+        .gps-status { font-size: 10px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; font-weight: bold; border: 1px solid var(--border); padding: 4px 8px; border-radius: 6px; cursor: pointer; }
+        .gps-status.active { color: var(--success); border-color: var(--success); background: rgba(0, 255, 157, 0.1); }
+        .gps-status.tracking { color: var(--text); background: var(--accent); animation: pulseBtn 1.5s infinite; }
+
+        /* CONTENT */
+        .screen { flex: 1; overflow-y: auto; padding: 15px; padding-bottom: 90px; position: relative; scroll-behavior: smooth; }
+        .tab-content { display: none; animation: fadeIn 0.3s ease; }
+        .tab-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        /* CARDS & UI */
+        .card { background: var(--surface); border-radius: 12px; padding: 15px; margin-bottom: 15px; border: 1px solid var(--border); box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .section-title { font-family: 'Chakra Petch'; text-transform: uppercase; font-size: 11px; color: var(--text-muted); margin-bottom: 10px; letter-spacing: 1px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+        
+        .btn { width: 100%; padding: 14px; border-radius: 8px; border: none; background: var(--surface-light); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; transition: 0.2s; border: 1px solid transparent; }
+        .btn:active { transform: scale(0.97); }
+        .btn-accent { background: var(--accent); color: white; }
+        .btn-danger { background: rgba(255, 59, 92, 0.1); color: var(--danger); border: 1px solid var(--danger); }
+        .btn-success { background: rgba(0, 255, 204, 0.1); color: var(--success); border: 1px solid var(--success); }
+        .btn-info { background: rgba(0, 136, 255, 0.15); color: #0088ff; border: 1px solid #0088ff; }
+        .btn-small { padding: 6px 12px; width: auto; font-size: 11px; margin: 0; }
+
+        /* MAP */
+        #map { height: 60vh; width: 100%; border-radius: 12px; border: 2px solid var(--border); z-index: 1; position: relative; }
+        .map-controls { position: absolute; top: 10px; right: 10px; z-index: 1000; display: flex; flex-direction: column; gap: 5px; }
+        .map-btn { width: 40px; height: 40px; border-radius: 50%; background: var(--surface); color: var(--text); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+        .map-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
+        .map-instruction { font-size: 10px; color: var(--text-muted); text-align: center; margin-bottom: 5px; background: rgba(0,0,0,0.3); padding: 5px; border-radius: 4px; }
+
+        /* MARKERS */
+        .blinking-icon { background-color: #ff0000; border-radius: 50%; border: 2px solid white; animation: pulseRed 1s infinite; }
+        @keyframes pulseRed { 0% { box-shadow: 0 0 0 0 rgba(255,0,0,0.7); } 100% { box-shadow: 0 0 0 15px rgba(255,0,0,0); } }
+        
+        .number-icon { background: var(--danger); color: white; border-radius: 50%; border: 2px solid white; font-weight: bold; font-family: 'Chakra Petch'; display: flex; align-items: center; justify-content: center; font-size: 14px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+
+        /* CHRONO & LISTS */
+        .chrono-display { font-family: 'Chakra Petch'; font-size: 50px; font-weight: 700; text-align: center; margin: 10px 0; font-variant-numeric: tabular-nums; color: var(--text); }
+        .director-controls { display: none; padding: 10px; background: rgba(255, 81, 0, 0.1); border-radius: 8px; border: 1px dashed var(--accent); margin-top: 10px; }
+        .trial-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; background: var(--surface-light); border-radius: 8px; margin-bottom: 8px; border-left: 4px solid var(--text-muted); cursor: pointer; }
+        .trial-item.active { border-left-color: var(--success); background: rgba(0, 255, 157, 0.05); }
+        .trial-item.done { border-left-color: var(--danger); opacity: 0.6; }
+        .trial-status { font-size: 10px; font-weight: bold; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: var(--border); color: var(--text-muted); }
+        .check-item { display: flex; justify-content: space-between; align-items: center; padding: 10px; border-bottom: 1px solid var(--border); }
+        .intervention-row { background: var(--surface-light); border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+        .intervention-row.archived { opacity: 0.6; border-style: dashed; }
+        .action-row { display: flex; gap: 10px; margin-top: 10px; }
+
+        /* NAV */
+        .nav-bar { position: fixed; bottom: 0; left: 0; width: 100%; height: 75px; background: var(--surface); border-top: 1px solid var(--border); display: flex; justify-content: space-around; align-items: center; z-index: 2000; padding-bottom: 15px; }
+        .nav-btn { display: flex; flex-direction: column; align-items: center; color: var(--text-muted); font-size: 9px; gap: 5px; background: none; border: none; cursor: pointer; }
+        .nav-btn.active { color: var(--accent); }
+        .nav-btn.danger { color: var(--danger); }
+
+        /* MODALS */
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 3000; backdrop-filter: blur(3px); }
+        .modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 85%; background: var(--surface); padding: 20px; border-radius: 16px; border: 1px solid var(--border); box-shadow: 0 10px 40px rgba(0,0,0,0.5); max-height: 90vh; overflow-y: auto; }
+        input, select, textarea { width: 100%; padding: 12px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text); border-radius: 8px; margin-top: 5px; font-size: 14px; outline: none; }
+        
+        .location-choice { display: flex; gap: 10px; margin: 15px 0; }
+        .loc-btn { flex: 1; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 10px; text-align: center; background: var(--surface-light); color: var(--text-muted); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+        .loc-btn.selected { border-color: var(--accent); background: rgba(255,81,0,0.1); color: var(--text); font-weight: bold; }
+
+        /* TEAMS */
+        .team-group { border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px; overflow: hidden; }
+        .team-header { background: var(--surface-light); padding: 10px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; font-weight: bold; }
+        .team-body { padding: 10px; display: none; background: var(--bg); }
+        .team-body.open { display: block; }
+        .member-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--border); }
+
+        /* SWITCH */
+        .switch { position: relative; display: inline-block; width: 40px; height: 22px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: var(--surface-light); transition: .4s; border-radius: 34px; border: 1px solid var(--border); }
+        .slider:before { position: absolute; content: ""; height: 16px; width: 16px; left: 2px; bottom: 2px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--accent); }
+        input:checked + .slider:before { transform: translateX(18px); }
+    </style>
+</head>
+<body>
+
+<div id="auth-screen">
+    <div class="auth-box">
+        <div style="font-family:'Chakra Petch'; font-size:30px; color:var(--accent); font-weight:bold; margin-bottom:20px;">
+            <i class="fas fa-lock"></i> SÉCURITÉ
+        </div>
+        <input type="tel" id="auth-pass" class="auth-input" placeholder="CODE" maxlength="5">
+        <button class="btn btn-accent" onclick="authenticateApp()">DÉVERROUILLER</button>
+    </div>
+</div>
+
+<div id="boot-screen">
+    <div class="boot-logo"><i class="fas fa-mountain"></i> RAID 17 OCT</div>
+    <div style="color: #666; font-size: 10px; margin-top: 5px; letter-spacing: 2px;">SYSTÈME OPÉRATIONNEL</div>
+    <div class="boot-bar"><div class="boot-progress" id="boot-progress-bar"></div></div>
+</div>
+
+<header>
+    <div class="logo"><i class="fas fa-mountain"></i> RAID 17 OCT</div>
+    <div class="gps-status" id="gps-indicator" onclick="forceGPS()">
+        <i class="fas fa-satellite-dish"></i> <span>GPS OFF</span>
+    </div>
+</header>
+
+<div class="screen">
+    
+    <div id="tab-home" class="tab-content active">
+        <div class="card" style="text-align: center; border-color: var(--accent);">
+            <div class="section-title" style="justify-content: center;">CHRONO OFFICIEL</div>
+            <div class="chrono-display" id="chrono-val">00:00:00</div>
+            
+            <div id="director-chrono-controls" class="director-controls">
+                <div style="font-size: 10px; color: var(--accent); margin-bottom: 5px;">CONTRÔLE DIRECTEUR</div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                    <button class="btn btn-success" onclick="startChrono()" id="btn-start"><i class="fas fa-play"></i> TOP DÉPART</button>
+                    <button class="btn" style="background:var(--border);" onclick="pauseChrono()"><i class="fas fa-pause"></i> PAUSE</button>
+                </div>
+                <button class="btn btn-danger" style="margin-top:10px;" onclick="stopChrono()"><i class="fas fa-stop"></i> ARRET FINAL</button>
+            </div>
+            <div id="chrono-msg" style="font-size:11px; color:var(--text-muted); margin-top:5px;">En attente du Directeur de Course...</div>
+        </div>
+
+        <div class="card">
+            <div class="section-title">SUIVI DES ÉPREUVES</div>
+            <div id="trials-list"></div>
+            <button class="btn btn-small" onclick="addTrial()">+ Ajouter Épreuve</button>
+        </div>
+
+        <div class="card">
+            <div class="section-title">MATÉRIEL OBLIGATOIRE</div>
+            <div id="checklist-area"></div>
+        </div>
+    </div>
+
+    <div id="tab-map" class="tab-content">
+        <div class="map-instruction"><i class="fas fa-info-circle"></i> Placez une CIBLE jaune pour marquer un point précis.</div>
+        <div class="card" style="padding:0; overflow:hidden; border:none;">
+            <div id="map">
+                <div class="map-controls">
+                    <div class="map-btn" onclick="centerOnUser()" title="Centrer GPS"><i class="fas fa-crosshairs"></i></div>
+                    <div class="map-btn" id="follow-me-btn" onclick="toggleFollowMe()" title="Me Suivre (Vélo)"><i class="fas fa-bicycle"></i></div>
+                    <div class="map-btn" onclick="markMyself()" title="Se Marquer (Bonhomme)"><i class="fas fa-person-hiking"></i></div>
+                    <div class="map-btn" id="btn-trash" onclick="clearMapData()" title="Tout Effacer (Admin)" style="display:none; color:var(--danger); border-color:var(--danger);"><i class="fas fa-trash"></i></div>
+                </div>
+            </div>
+        </div>
+        <div style="text-align:center; font-size:10px; color:var(--text-muted); margin-top:5px;">
+            <i class="fas fa-info-circle"></i> Le GPS reste actif même écran sombre. Ne fermez pas l'onglet.
+        </div>
+        <div class="card" style="margin-top:10px;">
+            <div class="section-title"><span>FICHIER GPX</span><span id="gpx-status" style="color:var(--accent)">Aucun</span></div>
+            <input type="file" id="gpx-input" accept=".gpx">
+        </div>
+    </div>
+
+    <div id="tab-rescue" class="tab-content">
+        <div class="card" style="border-color: var(--danger);">
+            <div class="section-title" style="color:var(--danger)">URGENCE MÉDICALE</div>
+            <button class="btn btn-danger" style="font-size:16px; padding:20px;" onclick="openRescueModal()">
+                <i class="fas fa-kit-medical"></i> SIGNALER UN BLESSÉ
+            </button>
+        </div>
+
+        <div class="card">
+            <div class="section-title">
+                <span>INTERVENTIONS</span>
+                <span style="font-size:10px; cursor:pointer; color:var(--accent);" onclick="toggleArchives()">VOIR ARCHIVES</span>
+            </div>
+            <div id="active-interventions"></div>
+            <div id="archived-interventions" style="display:none; margin-top:15px; border-top:1px dashed var(--border); padding-top:10px;">
+                <h4 style="margin:0 0 10px 0; color:var(--text-muted); font-size:11px;">ARCHIVES / HISTORIQUE</h4>
+                <div id="archive-list"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="tab-settings" class="tab-content">
+        <div class="card">
+            <div class="section-title">MON RÔLE</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; background:var(--surface-light); border-radius:8px;">
+                <span><i class="fas fa-user-shield"></i> Mode Directeur</span>
+                <label class="switch"><input type="checkbox" id="admin-mode" onchange="toggleAdminMode()"><span class="slider"></span></label>
+            </div>
+        </div>
+        <div class="card">
+            <div class="section-title">APPARENCE</div>
+            <div style="display:flex; justify-content:space-between; align-items:center; padding:10px; background:var(--surface-light); border-radius:8px;">
+                <span><i class="fas fa-sun"></i> Mode Clair</span>
+                <label class="switch"><input type="checkbox" onchange="toggleTheme()"><span class="slider"></span></label>
+            </div>
+        </div>
+        <div class="card">
+            <div class="section-title"><span>ÉQUIPES</span><button class="btn btn-small btn-accent" onclick="openGroupModal()">+ Créer</button></div>
+            <div id="groups-container"></div>
+        </div>
+        <div class="card" style="border-color:var(--danger);">
+            <div class="section-title" style="color:var(--danger)">DIRECTEUR DE COURSE</div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div><b style="font-size:16px;">Appel Direct</b><br><span style="color:var(--text-muted);">06 23 69 66 41</span></div>
+                <a href="tel:0623696641" class="btn btn-danger" style="width:50px; height:50px; border-radius:50%; margin:0; padding:0; font-size:20px;"><i class="fas fa-phone"></i></a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<nav class="nav-bar">
+    <button class="nav-btn active" onclick="switchTab('tab-home', this)"><i class="fas fa-home"></i> Accueil</button>
+    <button class="nav-btn" onclick="switchTab('tab-map', this)"><i class="fas fa-map-marked-alt"></i> Carte</button>
+    <button class="nav-btn danger" onclick="switchTab('tab-rescue', this)"><i class="fas fa-first-aid"></i> Secours</button>
+    <button class="nav-btn" onclick="switchTab('tab-settings', this)"><i class="fas fa-cog"></i> Réglages</button>
+</nav>
+
+<div class="modal-overlay" id="modal-rescue">
+    <div class="modal">
+        <h3 style="color:var(--danger); margin-top:0;">LOCALISATION DU BLESSÉ</h3>
+        
+        <div class="location-choice">
+            <div class="loc-btn selected" id="btn-loc-gps" onclick="setRescueMode('gps')">
+                <i class="fas fa-satellite-dish"></i> MA POSITION
+            </div>
+            <div class="loc-btn" id="btn-loc-target" onclick="setRescueMode('target')">
+                <i class="fas fa-crosshairs"></i> CIBLE JAUNE
+            </div>
+            <div class="loc-btn" id="btn-loc-point" onclick="setRescueMode('point')">
+                <i class="fas fa-map-marker-alt"></i> POINT REPÈRE
+            </div>
+        </div>
+        
+        <div id="loc-warning" style="font-size:10px; color:var(--text-muted); margin-bottom:10px;">Utilise votre GPS.</div>
+        
+        <select id="rescue-point-select" style="display:none; margin-bottom:10px; border-color:var(--accent);">
+            </select>
+
+        <input type="tel" id="res-vol-tel" placeholder="Votre Tél (Bénévole)">
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+            <input type="text" id="res-team-num" placeholder="N° Équipe">
+            <input type="tel" id="res-contact-tel" placeholder="Tél Contact Blessé">
+        </div>
+
+        <label style="margin-top:10px; display:block;">Type d'incident</label>
+        <select id="injury-type">
+            <option value="Malaise">Malaise</option>
+            <option value="Traumatisme">Traumatisme</option>
+            <option value="Chute">Chute</option>
+            <option value="Arrêt Cardiaque" style="color:red; font-weight:bold;">ARRÊT CARDIAQUE</option>
+            <option value="Inconscient">Inconscient</option>
+            <option value="Autre">Autre</option>
+        </select>
+        <textarea id="injury-desc" placeholder="Détails..." rows="2"></textarea>
+        
+        <div style="display:flex; gap:10px; margin-top:15px;">
+            <button class="btn" onclick="closeModal('modal-rescue')">Annuler</button>
+            <button class="btn btn-danger" onclick="confirmRescue()">🚨 LANCER ALERTE</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-overlay" id="modal-group">
+    <div class="modal">
+        <h3>Nouveau Groupe</h3>
+        <input type="text" id="new-group-name" placeholder="Nom">
+        <div style="display:flex; gap:10px; margin-top:10px;">
+            <button class="btn" onclick="closeModal('modal-group')">Annuler</button>
+            <button class="btn btn-accent" onclick="createGroup()">Créer</button>
+        </div>
+    </div>
+</div>
+<div class="modal-overlay" id="modal-member">
+    <div class="modal">
+        <h3>Ajouter Membre</h3>
+        <input type="hidden" id="target-group-id">
+        <input type="text" id="new-member-name" placeholder="Nom">
+        <input type="tel" id="new-member-tel" placeholder="Tél">
+        <select id="new-member-role"><option value="member">Bénévole</option><option value="chief">Chef</option></select>
+        <div style="display:flex; gap:10px; margin-top:10px;">
+            <button class="btn" onclick="closeModal('modal-member')">Annuler</button>
+            <button class="btn btn-accent" onclick="addMember()">Ajouter</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    /* --- DATA & STATE --- */
+    let trials = JSON.parse(localStorage.getItem('raid_trials')) || [{id:1, name: "VTT 40km", status: 0}, {id:2, name: "Trail Découverte", status: 0}];
+    let groups = JSON.parse(localStorage.getItem('raid_groups')) || [{id: 1, name: "Direction", members: [{name: "Directeur", tel: "0623696641", role: "chief"}]}];
+    let interventions = JSON.parse(localStorage.getItem('raid_interventions')) || [];
+    let archivedInterventions = JSON.parse(localStorage.getItem('raid_archives')) || [];
+    let checklist = ["Gilet Jaune", "Radio VHF", "Boisson", "Nourriture", "Kit de circulation", "Couverture Survie"];
+    let rescueSpots = JSON.parse(localStorage.getItem('raid_rescue_spots')) || []; // Points 1-15
+    
+    // MAP VARS
+    let map, userMarker, followPolyline, targetMarker;
+    let userPath = [];
+    let isFollowing = false;
+    let userLat, userLng;
+    let targetLat, targetLng;
+    let rescueMode = 'gps'; 
+    let isAdmin = false;
+    let firstLoc = true; 
+    let markerCounter = 1; // Points manuels (Bonhomme)
+    
+    // CHRONO VARS
+    let chronoInt;
+    let seconds = 0;
+    let isRunning = false;
+
+    // Logic for 1-15 points
+    let autoPointCounter = 1;
+
+    /* --- AUTHENTICATION & INIT --- */
+    window.onload = function() {
+        // Le Boot Screen est masqué jusqu'à authentification via CSS (il est sous Auth screen)
+    };
+
+    function authenticateApp() {
+        const pass = document.getElementById('auth-pass').value;
+        if(pass === "31810") {
+            // Unlock
+            document.getElementById('auth-screen').style.display = 'none';
+            // Start Boot Sequence
+            runBootSequence();
+        } else {
+            alert("Code d'accès incorrect !");
+            document.getElementById('auth-pass').value = "";
+        }
+    }
+
+    function runBootSequence() {
+        // Animation Bar
+        document.getElementById('boot-progress-bar').style.animation = "loadBar 2s ease-in-out forwards";
+        
+        // Hide Boot Screen after animation
+        setTimeout(() => { document.getElementById('boot-screen').style.opacity = '0'; }, 2000);
+        setTimeout(() => { 
+            document.getElementById('boot-screen').style.display = 'none'; 
+            startAppLogic();
+        }, 2500);
+    }
+
+    function startAppLogic() {
+        initMap();
+        initGPS(); 
+        renderTrials();
+        renderChecklist();
+        renderGroups();
+        renderInterventions();
+        renderArchives();
+        
+        const savedTime = localStorage.getItem('raid_chrono');
+        if(savedTime) { seconds = parseInt(savedTime); updateChronoUI(); }
+        
+        if(localStorage.getItem('raid_admin') === 'true') {
+            document.getElementById('admin-mode').checked = true;
+            isAdmin = true;
+            updateAdminUI();
+        }
+
+        // KEEP SCREEN ALIVE (WAKELOCK)
+        try {
+            navigator.wakeLock.request('screen').then(() => {
+                console.log("Wake Lock active");
+            }).catch((err) => {
+                console.log(err);
+            });
+        } catch(e) {}
+    }
+
+    function switchTab(id, btn) {
+        document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        if(id === 'tab-map') setTimeout(() => map.invalidateSize(), 300);
+    }
+
+    /* --- MAP LOGIC --- */
+    function initMap() {
+        map = L.map('map', { zoomControl: false }).setView([43.435, 1.436], 13);
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { 
+            attribution: '© OSM', 
+            maxZoom: 19 
+        }).addTo(map);
+
+        followPolyline = L.polyline([], {color: '#00ff00', weight: 5}).addTo(map);
+
+        // 4. CLICK = 1-15 SANS DOUBLONS
+        map.on('click', function(e) {
+            const usedNums = rescueSpots.map(s => s.num);
+            let freeNum = null;
+            for(let i=1; i<=15; i++) {
+                if(!usedNums.includes(i)) {
+                    freeNum = i;
+                    break;
+                }
+            }
+
+            if(freeNum === null) {
+                alert("Limite de 15 points atteinte ! Supprimez-en un pour en ajouter.");
+                return;
+            }
+            
+            const spot = { id: Date.now(), num: freeNum, lat: e.latlng.lat, lng: e.latlng.lng };
+            rescueSpots.push(spot);
+            localStorage.setItem('raid_rescue_spots', JSON.stringify(rescueSpots));
+            addRescueSpotMarker(spot);
+        });
+
+        document.getElementById('gpx-input').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            new L.GPX(e.target.files[0], { async: true, polyline_options: { color: '#0088ff', opacity:0.6, weight: 3 } }).on('loaded', function(e) { map.fitBounds(e.target.getBounds()); document.getElementById('gpx-status').innerText = "Chargé"; }).addTo(map);
+        });
+        
+        interventions.forEach(i => addInterventionMarker(i));
+        rescueSpots.forEach(s => addRescueSpotMarker(s));
+    }
+
+    function initGPS() {
+        if("geolocation" in navigator) {
+            navigator.geolocation.watchPosition(
+                (pos) => {
+                    userLat = pos.coords.latitude;
+                    userLng = pos.coords.longitude;
+                    const acc = Math.round(pos.coords.accuracy);
+                    const gpsBtn = document.getElementById('gps-indicator');
+                    gpsBtn.innerHTML = `<i class="fas fa-satellite-dish"></i> ${acc}m`;
+                    gpsBtn.classList.add('active');
+                    gpsBtn.style.color = acc < 10 ? 'var(--success)' : 'orange';
+
+                    if(!userMarker) {
+                        const icon = L.divIcon({ className: 'user-icon', html: '<div style="background:#00ffcc; width:12px; height:12px; border-radius:50%; border:2px solid white; box-shadow:0 0 10px #00ffcc;"></div>', iconSize: [12,12] });
+                        userMarker = L.marker([userLat, userLng], {icon: icon}).addTo(map);
+                    } else {
+                        userMarker.setLatLng([userLat, userLng]);
+                    }
+
+                    if(firstLoc) {
+                        map.setView([userLat, userLng], 16);
+                        firstLoc = false;
+                    }
+
+                    if(isFollowing) {
+                        userPath.push([userLat, userLng]);
+                        followPolyline.setLatLngs(userPath);
+                        map.setView([userLat, userLng]);
+                        const bikeIcon = L.divIcon({ html: '<i class="fas fa-bicycle" style="color:#00ff00; font-size:24px; text-shadow:0 0 5px black;"></i>', className: 'bike-marker', iconSize: [24,24], iconAnchor:[12,12] });
+                        userMarker.setIcon(bikeIcon);
+                    }
+                },
+                (err) => { 
+                    console.error(err);
+                    document.getElementById('gps-indicator').innerText = "GPS ERREUR"; 
+                    alert("Erreur GPS: " + err.message + ". Assurez-vous d'être en HTTPS.");
+                },
+                { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }
+            );
+        } else { alert("GPS non supporté."); }
+    }
+
+    function forceGPS() { firstLoc=true; initGPS(); alert("Relance GPS..."); }
+    function centerOnUser() { if(userLat) map.setView([userLat, userLng], 16); else alert("Pas de signal"); }
+    
+    function toggleFollowMe() {
+        isFollowing = !isFollowing;
+        const btn = document.getElementById('follow-me-btn');
+        if(isFollowing) {
+            btn.classList.add('active'); btn.innerHTML = '<i class="fas fa-stop"></i>';
+            alert("SUIVI VÉLO ACTIVÉ (Trace Verte)");
+            if(userMarker) {
+                const bikeIcon = L.divIcon({ html: '<i class="fas fa-bicycle" style="color:#00ff00; font-size:24px; text-shadow:0 0 5px black;"></i>', className: 'bike-marker', iconSize: [24,24], iconAnchor:[12,12] });
+                userMarker.setIcon(bikeIcon);
+            }
+        } else {
+            btn.classList.remove('active'); btn.innerHTML = '<i class="fas fa-bicycle"></i>';
+            const icon = L.divIcon({ className: 'user-icon', html: '<div style="background:#00ffcc; width:12px; height:12px; border-radius:50%; border:2px solid white;"></div>', iconSize: [12,12] });
+            userMarker.setIcon(icon);
+            alert("STOP SUIVI.");
+        }
+    }
+
+    function markMyself() {
+        if(!userLat) { alert("Attendez le signal GPS !"); return; }
+        const name = prompt("Nom de votre position ?");
+        if(name) {
+            const id = Date.now();
+            const fullName = `${markerCounter}. ${name}`; 
+            markerCounter++;
+            
+            const icon = L.divIcon({ html: '<i class="fas fa-person-hiking" style="color:cyan; font-size:24px; text-shadow:0 0 5px black;"></i>', className: 'hiker-icon', iconSize: [24,24], iconAnchor:[12,12] });
+            const marker = L.marker([userLat, userLng], {icon: icon}).addTo(map);
+            
+            const popupContent = `<b>${fullName}</b><br><button class="btn btn-small btn-danger" style="margin-top:5px;" onclick="removeManualMarker(${id})"><i class="fas fa-trash"></i> Supprimer</button>`;
+            marker.bindPopup(popupContent).openPopup();
+            marker._myId = id;
+            if(!window.manualMarkers) window.manualMarkers = [];
+            window.manualMarkers.push(marker);
+        }
+    }
+    window.removeManualMarker = function(id) {
+        if(window.manualMarkers) {
+            const idx = window.manualMarkers.findIndex(m => m._myId === id);
+            if(idx > -1) { map.removeLayer(window.manualMarkers[idx]); window.manualMarkers.splice(idx, 1); }
+        }
+    };
+
+    /* --- GESTION POINTS SECOURS (AUTO via ALERTE) --- */
+    function addRescueSpotMarker(s) {
+        const icon = L.divIcon({ className: 'number-icon', html: s.num, iconSize: [24,24], iconAnchor:[12,12] });
+        const marker = L.marker([s.lat, s.lng], {icon: icon}).addTo(map);
+        const popupContent = `<b>Point Secours N°${s.num}</b><br><button class="btn btn-small btn-danger" style="margin-top:5px;" onclick="deleteRescueSpot(${s.id})">Supprimer</button>`;
+        marker.bindPopup(popupContent);
+        s.markerObj = marker;
+    }
+
+    window.deleteRescueSpot = function(id) {
+        if(confirm("Supprimer ce point secours ?")) {
+            const idx = rescueSpots.findIndex(s => s.id === id);
+            if(idx > -1) {
+                map.removeLayer(rescueSpots[idx].markerObj);
+                rescueSpots.splice(idx, 1);
+                localStorage.setItem('raid_rescue_spots', JSON.stringify(rescueSpots));
+            }
+        }
+    };
+
+    /* --- NETTOYAGE CARTE (ADMIN SEULEMENT) --- */
+    function clearMapData() {
+        if(!isAdmin) return;
+        if(confirm("ATTENTION: Voulez-vous vraiment TOUT effacer (Points + Tracé vert) ?")) {
+            userPath = [];
+            followPolyline.setLatLngs(userPath);
+            
+            rescueSpots.forEach(s => map.removeLayer(s.markerObj));
+            rescueSpots = [];
+            localStorage.setItem('raid_rescue_spots', JSON.stringify([]));
+            
+            if(window.manualMarkers) {
+                window.manualMarkers.forEach(m => map.removeLayer(m));
+                window.manualMarkers = [];
+            }
+            markerCounter = 1;
+
+            alert("Carte nettoyée avec succès.");
+        }
+    }
+
+    /* --- SECOURS & ALERTE --- */
+    function openRescueModal() { document.getElementById('modal-rescue').style.display='block'; setRescueMode('gps'); updateRescueSelect(); }
+    function closeModal(id) { document.getElementById(id).style.display='none'; }
+    
+    function updateRescueSelect() {
+        const sel = document.getElementById('rescue-point-select');
+        sel.innerHTML = '<option value="">-- Choisir un Point --</option>';
+        rescueSpots.sort((a,b) => a.num - b.num).forEach(s => {
+            sel.innerHTML += `<option value="${s.id}">Point N°${s.num}</option>`;
+        });
+    }
+
+    function setRescueMode(mode) {
+        rescueMode = mode;
+        document.getElementById('btn-loc-gps').className = `loc-btn ${mode==='gps'?'selected':''}`;
+        document.getElementById('btn-loc-point').className = `loc-btn ${mode==='point'?'selected':''}`;
+        document.getElementById('btn-loc-target').className = `loc-btn ${mode==='target'?'selected':''}`; 
+        
+        const warn = document.getElementById('loc-warning');
+        const sel = document.getElementById('rescue-point-select');
+        sel.style.display = 'none';
+
+        if(mode === 'point') {
+            sel.style.display = 'block';
+            warn.innerText = "Sélectionnez un numéro :"; warn.style.color="var(--text)";
+        } else if (mode === 'gps') {
+            warn.innerText = "Utilise votre position GPS."; warn.style.color="var(--text-muted)";
+        } else {
+            if(!targetLat) { warn.innerText = "⚠️ AUCUNE CIBLE JAUNE"; warn.style.color="red"; }
+            else { warn.innerText = "Utilise la CIBLE JAUNE."; warn.style.color="var(--accent)"; }
+        }
+    }
+
+    function confirmRescue() {
+        let lat, lng;
+        let pointName = "GPS";
+
+        if(rescueMode === 'point') {
+            const sid = document.getElementById('rescue-point-select').value;
+            const spot = rescueSpots.find(s => s.id == sid);
+            if(!spot) { alert("Choisissez un point !"); return; }
+            lat = spot.lat; lng = spot.lng;
+            pointName = `Point N°${spot.num}`;
+        } else {
+            if(rescueMode === 'gps') {
+                if(!userLat) { alert("Pas de GPS !"); return; }
+                lat = userLat; lng = userLng;
+            } else if(rescueMode === 'target') {
+                if(!targetLat) { alert("Placez une cible !"); return; }
+                lat = targetLat; lng = targetLng;
+            }
+            
+            const usedNums = rescueSpots.map(s => s.num);
+            let freeNum = null;
+            for(let i=1; i<=15; i++) { if(!usedNums.includes(i)) { freeNum = i; break; } }
+
+            if(freeNum !== null) {
+                const spot = { id: Date.now(), num: freeNum, lat: lat, lng: lng };
+                rescueSpots.push(spot);
+                localStorage.setItem('raid_rescue_spots', JSON.stringify(rescueSpots));
+                addRescueSpotMarker(spot);
+                pointName = `Point N°${freeNum} (Créé)`;
+            }
+        }
+
+        const type = document.getElementById('injury-type').value;
+        const rawDesc = document.getElementById('injury-desc').value;
+        const volTel = document.getElementById('res-vol-tel').value || "-";
+        const teamNum = document.getElementById('res-team-num').value || "?";
+        const contactTel = document.getElementById('res-contact-tel').value || "-";
+
+        const fullDesc = `Lieu: ${pointName} | Équipe #${teamNum} | Bénévole: ${volTel} | Contact Blessé: ${contactTel} | Détails: ${rawDesc}`;
+        const inter = { id: Date.now(), lat: lat, lng: lng, type: type, desc: fullDesc, time: new Date().toLocaleTimeString() };
+        
+        interventions.push(inter);
+        localStorage.setItem('raid_interventions', JSON.stringify(interventions));
+        addInterventionMarker(inter);
+        renderInterventions();
+        closeModal('modal-rescue');
+        
+        if(targetMarker && rescueMode === 'target') map.removeLayer(targetMarker);
+        
+        playSiren();
+        
+        const smsBody = `URGENCE RAID: ${type} à ${pointName}. Équipe ${teamNum}. Pos: ${lat.toFixed(5)}, ${lng.toFixed(5)}. Contact: ${volTel}. Détails: ${rawDesc}`;
+        window.open(`sms:0623696641?body=${encodeURIComponent(smsBody)}`);
+        
+        alert("ALERTE ENREGISTRÉE & SMS GÉNÉRÉ");
+        switchTab('tab-rescue');
+    }
+
+    function playSiren() {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const now = ctx.currentTime;
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(800, now);
+        osc.frequency.linearRampToValueAtTime(1200, now + 0.5);
+        osc.frequency.linearRampToValueAtTime(800, now + 1.0);
+        gain.gain.value = 0.5;
+        osc.start(now); osc.stop(now + 3);
+    }
+
+    function addInterventionMarker(i) {
+        const icon = L.divIcon({ className: 'blink', html: '<div class="blinking-icon" style="width:20px;height:20px;background:red;border-radius:50%;border:2px solid white;animation:pulseRed 1s infinite;"></div>', iconSize:[20,20] });
+        const m = L.marker([i.lat, i.lng], {icon: icon}).addTo(map).bindPopup(`<b style="color:red">${i.type}</b><br>${i.desc}`);
+        i.markerObj = m; 
+    }
+
+    function renderInterventions() {
+        const list = document.getElementById('active-interventions'); list.innerHTML = "";
+        if(interventions.length === 0) list.innerHTML = "<div style='text-align:center; padding:10px; color:gray;'>R.A.S</div>";
+        
+        interventions.forEach(i => {
+            let adminHtml = isAdmin ? `<button class="btn btn-small btn-success" onclick="archiveIntervention(${i.id})">✅ CLORE</button>` : '';
+            const gmaps = `https://www.google.com/maps/search/?api=1&query=${i.lat},${i.lng}`;
+            list.innerHTML += `
+            <div class="intervention-row">
+                <div style="display:flex; justify-content:space-between;">
+                    <b style="color:var(--danger)">${i.type}</b>
+                    <span>${i.time}</span>
+                    <i class="fas fa-trash" style="color:#666; cursor:pointer;" onclick="deleteIntervention(${i.id})"></i>
+                </div>
+                <div style="font-size:12px; margin-top:5px;">${i.desc}</div>
+                <div class="action-row">
+                    <a href="${gmaps}" target="_blank" class="btn btn-small btn-info" style="text-decoration:none; flex:1; display:flex; align-items:center; justify-content:center;">GO MAPS</a>
+                    ${adminHtml}
+                </div>
+            </div>`;
+        });
+    }
+
+    function deleteIntervention(id) {
+        if(confirm("Supprimer cette intervention (Erreur) ?")) {
+            const idx = interventions.findIndex(x => x.id === id);
+            if(idx > -1) {
+                if(interventions[idx].markerObj) map.removeLayer(interventions[idx].markerObj);
+                interventions.splice(idx, 1);
+                localStorage.setItem('raid_interventions', JSON.stringify(interventions));
+                renderInterventions();
+            }
+        }
+    }
+
+    function archiveIntervention(id) {
+        if(confirm("Clôturer l'intervention ?")) {
+            const idx = interventions.findIndex(x => x.id === id);
+            if(idx > -1) {
+                if(interventions[idx].markerObj) map.removeLayer(interventions[idx].markerObj);
+                archivedInterventions.push(interventions[idx]);
+                localStorage.setItem('raid_archives', JSON.stringify(archivedInterventions));
+                interventions.splice(idx, 1);
+                localStorage.setItem('raid_interventions', JSON.stringify(interventions));
+                renderInterventions();
+                renderArchives();
+            }
+        }
+    }
+
+    function renderArchives() {
+        const list = document.getElementById('archive-list'); list.innerHTML = "";
+        archivedInterventions.forEach(i => {
+            list.innerHTML += `<div class="intervention-row archived"><b>${i.type}</b> - ${i.time}<br><small>${i.desc}</small></div>`;
+        });
+    }
+    function toggleArchives() { const el = document.getElementById('archived-interventions'); el.style.display = el.style.display === 'none' ? 'block' : 'none'; }
+
+    /* --- ADMIN & SETTINGS --- */
+    function toggleAdminMode() {
+        const checkbox = document.getElementById('admin-mode');
+        
+        if (checkbox.checked) {
+            // Demander le mot de passe quand on active
+            const password = prompt("Mot de passe Directeur ?");
+            if (password === "3630") {
+                isAdmin = true;
+                localStorage.setItem('raid_admin', 'true');
+                updateAdminUI();
+            } else {
+                alert("Mot de passe incorrect.");
+                checkbox.checked = false;
+                isAdmin = false;
+                localStorage.setItem('raid_admin', 'false');
+            }
+        } else {
+            // Désactivation sans mot de passe
+            isAdmin = false;
+            localStorage.setItem('raid_admin', 'false');
+            updateAdminUI();
+        }
+    }
+
+    function updateAdminUI() {
+        document.getElementById('director-chrono-controls').style.display = isAdmin ? 'block' : 'none';
+        document.getElementById('chrono-msg').style.display = isAdmin ? 'none' : 'block';
+        document.getElementById('btn-trash').style.display = isAdmin ? 'flex' : 'none'; // Afficher/Masquer Poubelle
+        renderInterventions();
+    }
+
+    function toggleTheme() { document.body.classList.toggle('light-mode'); }
+
+    /* --- CHRONO & LISTS --- */
+    function startChrono() { if(!isAdmin) return; isRunning=true; document.getElementById('btn-start').style.display='none'; chronoInt=setInterval(()=>{seconds++;updateChronoUI();localStorage.setItem('raid_chrono',seconds);},1000); }
+    function pauseChrono() { if(!isAdmin) return; isRunning=false; clearInterval(chronoInt); document.getElementById('btn-start').style.display='inline-block'; document.getElementById('btn-start').innerHTML='<i class="fas fa-play"></i> REPRENDRE'; }
+    function stopChrono() { if(!isAdmin) return; if(confirm("STOP FINAL ?")) { pauseChrono(); seconds=0; updateChronoUI(); localStorage.removeItem('raid_chrono'); document.getElementById('btn-start').innerHTML='<i class="fas fa-play"></i> TOP DÉPART'; } }
+    function updateChronoUI() {
+        const h = Math.floor(seconds/3600).toString().padStart(2,'0'); 
+        const m = Math.floor((seconds%3600)/60).toString().padStart(2,'0');
+        const s = (seconds%60).toString().padStart(2,'0');
+        document.getElementById('chrono-val').innerText = `${h}:${m}:${s}`;
+    }
+
+    function renderTrials() {
+        const div = document.getElementById('trials-list'); div.innerHTML = "";
+        trials.forEach((t, idx) => {
+            let cls = t.status === 0 ? '' : (t.status === 1 ? 'active' : 'done');
+            let txt = t.status === 0 ? 'ATTENTE' : (t.status === 1 ? 'EN COURS' : 'FINI');
+            div.innerHTML += `
+            <div class="trial-item ${cls}" onclick="cycleTrial(${idx})">
+                <div style="flex:1;"><b>${t.name}</b><br><span class="trial-status">${txt}</span></div>
+                <i class="fas fa-trash" style="color:var(--text-muted); padding:10px;" onclick="event.stopPropagation(); deleteTrial(${idx})"></i>
+            </div>`;
+        });
+    }
+    function deleteTrial(idx) {
+        if(confirm("Supprimer cette épreuve ?")) {
+            trials.splice(idx, 1);
+            localStorage.setItem('raid_trials', JSON.stringify(trials));
+            renderTrials();
+        }
+    }
+    function cycleTrial(idx) { trials[idx].status = (trials[idx].status + 1) % 3; localStorage.setItem('raid_trials', JSON.stringify(trials)); renderTrials(); }
+    function addTrial() { const n=prompt("Nom?"); if(n){ trials.push({id:Date.now(), name:n, status:0}); renderTrials(); localStorage.setItem('raid_trials', JSON.stringify(trials)); }}
+    function renderChecklist() { const div = document.getElementById('checklist-area'); checklist.forEach(item => { div.innerHTML += `<div class="check-item"><span>${item}</span><input type="checkbox"></div>`; }); }
+
+    /* --- TEAMS --- */
+    function renderGroups() {
+        const c = document.getElementById('groups-container'); c.innerHTML="";
+        groups.forEach(g => {
+            let mHtml = "";
+            g.members.forEach(m => mHtml+=`<div class="member-row"><span>${m.name} ${m.role==='chief'?'👑':''}</span><a href="tel:${m.tel}" style="color:var(--success)"><i class="fas fa-phone-alt"></i></a></div>`);
+            c.innerHTML+=`
+            <div class="team-group">
+                <div class="team-header">
+                    <span onclick="this.parentNode.nextElementSibling.classList.toggle('open')" style="flex:1;"><b>${g.name}</b> (${g.members.length})</span>
+                    <i class="fas fa-trash" style="color:var(--danger); cursor:pointer;" onclick="deleteGroup(${g.id})"></i>
+                </div>
+                <div class="team-body">${mHtml}<button class="btn btn-small" style="width:100%;margin-top:5px;" onclick="openMemberModal(${g.id})">+ Ajouter</button></div>
+            </div>`;
+        });
+    }
+    function deleteGroup(id) {
+        if(confirm("Supprimer ce groupe définitivement ?")) {
+            groups = groups.filter(g => g.id !== id);
+            localStorage.setItem('raid_groups', JSON.stringify(groups));
+            renderGroups();
+        }
+    }
+    function createGroup(){ const n=document.getElementById('new-group-name').value; if(n){ groups.push({id:Date.now(),name:n,members:[]}); localStorage.setItem('raid_groups',JSON.stringify(groups)); renderGroups(); closeModal('modal-group'); }}
+    function openGroupModal(){ document.getElementById('modal-group').style.display='block'; }
+    function openMemberModal(gid){ document.getElementById('target-group-id').value=gid; document.getElementById('modal-member').style.display='block'; }
+    function addMember(){ const gid=parseInt(document.getElementById('target-group-id').value); const n=document.getElementById('new-member-name').value; const t=document.getElementById('new-member-tel').value; const r=document.getElementById('new-member-role').value; const g=groups.find(x=>x.id===gid); if(g&&n){ g.members.push({name:n,tel:t,role:r}); localStorage.setItem('raid_groups',JSON.stringify(groups)); renderGroups(); closeModal('modal-member'); }}
+
+</script>
+</body>
+</html>
